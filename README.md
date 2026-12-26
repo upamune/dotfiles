@@ -63,7 +63,7 @@ nix run .#switch
 
 ## 更新と復旧
 
-[Renovate](.github/renovate.json) が毎週月曜の 0〜7 時（日本時間）に `flake.lock` の更新を試みる。GitHub Actions はコミット SHA を固定し、リリース後 3 日を目安にまとめて更新する。更新は PR まで。差分と [CI](.github/workflows/ci.yml) を確認して手動でマージし、各端末で取り込んでから適用する。
+[Renovate](.github/renovate.json) が毎週月曜の 0〜7 時（日本時間）に `flake.lock` の更新を試みる。GitHub Actions はコミット SHA を固定し、リリース後 3 日を目安にまとめて更新する。更新は PR まで。差分と [CI](.github/workflows/check.yml) を確認して手動でマージし、各端末で取り込んでから適用する。
 
 - 手元で更新するには `nix flake update`。個別なら `nix flake update nixpkgs`。更新後は `git diff -- flake.lock` と `nix flake check --no-update-lock-file` で確認する。
 - CI は PR と main への push で両 OS の構成をビルドし、zsh と静的検査を実行する。Linux では `nix run .#gitleaks -- git --redact --log-opts=--all .` で全履歴を検査する。実機への適用は行わない。
