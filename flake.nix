@@ -1,47 +1,118 @@
 {
-  description = "Cross-platform system flake for Darwin and WSL NixOS";
+  description = "upamune's macOS and Linux environments";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    nix-darwin.url = "github:LnL7/nix-darwin";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+    home-manager.url = "github:nix-community/home-manager";
+    home-manager.inputs.nixpkgs.follows = "nixpkgs";
+    nix-darwin.url = "github:nix-darwin/nix-darwin";
     nix-darwin.inputs.nixpkgs.follows = "nixpkgs";
-    home-manager = {
-      url = "github:nix-community/home-manager";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    nixos-wsl = {
-      url = "github:nix-community/NixOS-WSL";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    # overlays/colima.nix で使う pin 用の nixpkgs
-    nixpkgs-colima.url = "github:NixOS/nixpkgs/nixos-24.11";
   };
 
   outputs =
-    { nixpkgs, ... }@inputs:
+    {
+      self,
+      nixpkgs,
+      home-manager,
+      nix-darwin,
+    }:
     let
-      # ユーザー名とホスト名は環境変数から読む (Makefile が設定する)。
-      # そのため rebuild には --impure が必要。
-      username = builtins.getEnv "NIX_USER";
-      hostname = builtins.getEnv "NIX_HOST";
+      inherit (nixpkgs) lib;
+      username = "upamune";
+      mac = "aarch64-darwin";
+      linux = "x86_64-linux";
+      eachSystem = lib.genAttrs [
+        mac
+        linux
+      ];
+      policy.allowUnfreePredicate =
+        pkg:
+        builtins.elem (lib.getName pkg) [
+          "1password-cli"
+          "claude-code"
+        ];
 
-      mkSystem = import ./lib/mksystem.nix { inherit nixpkgs inputs; };
+      darwin = nix-darwin.lib.darwinSystem {
+        modules = [
+          home-manager.darwinModules.home-manager
+          ./hosts/macos.nix
+          {
+            nixpkgs.hostPlatform = mac;
+            nixpkgs.config = policy;
+            system.primaryUser = username;
+            users.users.${username}.home = "/Users/${username}";
+            home-manager.users.${username} = ./home;
+          }
+        ];
+      };
+      linuxHome = home-manager.lib.homeManagerConfiguration {
+        pkgs = import nixpkgs {
+          system = linux;
+          config = policy;
+        };
+        modules = [
+          ./home
+          ./hosts/linux.nix
+          {
+            home.username = username;
+            home.homeDirectory = "/home/${username}";
+          }
+        ];
+      };
+      homes = {
+        ${mac} = darwin.config.home-manager.users.${username};
+        ${linux} = linuxHome.config;
+      };
     in
     {
-      darwinConfigurations.${hostname} = mkSystem {
-        machine = "darwin";
-        system = "aarch64-darwin";
-        user = username;
-        host = hostname;
-        darwin = true;
-      };
+      darwinConfigurations.mac = darwin;
+      homeConfigurations.linux = linuxHome;
 
-      nixosConfigurations.nixos = mkSystem {
-        machine = "wsl";
-        system = "x86_64-linux";
-        user = "nixos";
-        host = "nixos";
-        wsl = true;
-      };
+      packages = eachSystem (
+        system:
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+          isMac = system == mac;
+          targetHome = homes.${system}.home.homeDirectory;
+          darwinRebuild = nix-darwin.packages.${mac}.darwin-rebuild;
+          homeManager = home-manager.packages.${linux}.home-manager;
+          rebuild =
+            if isMac then
+              "${darwinRebuild}/bin/darwin-rebuild switch --sudo --flake ${self}#mac"
+            else
+              "${homeManager}/bin/home-manager switch -b before-dotfiles --flake ${self}#linux";
+        in
+        {
+          default = if isMac then darwin.system else linuxHome.activationPackage;
+          inherit (pkgs) gitleaks;
+          switch = pkgs.writeShellApplication {
+            name = "switch";
+            text = ''
+              if (( $# )); then
+                echo 'Usage: nix run .#switch' >&2
+                exit 2
+              fi
+              if [[ $(id -un) != ${lib.escapeShellArg username} || "$HOME" != ${lib.escapeShellArg targetHome} ]]; then
+                echo '適用先のユーザー名とホームを flake.nix で確認してください。' >&2
+                exit 1
+              fi
+              exec ${rebuild} --no-update-lock-file
+            '';
+          };
+        }
+      );
+      formatter = eachSystem (system: nixpkgs.legacyPackages.${system}.nixfmt-tree);
+      checks = eachSystem (
+        system:
+        (import ./checks {
+          pkgs = nixpkgs.legacyPackages.${system};
+          generation = homes.${system}.home.activationPackage;
+          src = self;
+        })
+        // {
+          inherit (self.packages.${system}) switch;
+          generation = self.packages.${system}.default;
+        }
+      );
     };
 }
