@@ -23,7 +23,7 @@ jobs:
       matrix:
         include:
           - system: aarch64-darwin
-            runner: macos-15
+            runner: macos-26
           - system: x86_64-linux
             runner: ubuntu-24.04
     steps:
@@ -39,7 +39,9 @@ jobs:
             experimental-features = nix-command flakes
             accept-flake-config = false
       - name: Verify runner architecture
-        run: test "$(nix config show system)" = "${{ matrix.system }}"
+        env:
+          EXPECTED_SYSTEM: ${{ matrix.system }}
+        run: test "$(nix config show system)" = "$EXPECTED_SYSTEM"
       - name: Scan Git history
         if: runner.os == 'Linux'
         run: nix run --no-update-lock-file .#gitleaks -- git --redact --log-opts=--all .

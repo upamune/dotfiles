@@ -18,6 +18,7 @@
           nixfmt
           shellcheck
           statix
+          zizmor
         ];
       }
       ''
@@ -27,6 +28,7 @@
         statix check .
         shellcheck .githooks/pre-commit
         actionlint .github/workflows/*.yml
+        zizmor --offline --no-progress --persona auditor .github/workflows
         touch "$out"
       '';
 }
