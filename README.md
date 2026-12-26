@@ -1,73 +1,74 @@
 # dotfiles
 
-Nix / [nix-darwin](https://github.com/LnL7/nix-darwin) / [home-manager](https://github.com/nix-community/home-manager) で macOS と WSL2 (NixOS) を宣言的に管理する dotfiles。
+[![CI](https://github.com/upamune/dotfiles/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/upamune/dotfiles/actions/workflows/check.yml)
 
-## 構成
+Apple Silicon の Mac と x86_64 Linux で使う開発環境。共通の CLI、ランタイム、設定は Nix で管理し、プロジェクトごとのバージョン指定には mise を使う。
 
-```
-.
-├── flake.nix          # 入口。inputs の定義と mkSystem の呼び出しのみ
-├── lib/
-│   └── mksystem.nix   # NixOS / nix-darwin / home-manager を組み立てる共通関数
-├── machines/          # マシン (ホスト種別) ごとのシステム設定
-│   ├── darwin.nix     #   macOS (Finder / Dock / キーボードなど)
-│   └── wsl.nix        #   WSL2 (NixOS)
-├── modules/
-│   └── common.nix     # 全マシン共通のシステム設定
-├── overlays/          # パッケージの pin・差し替え
-│   └── colima.nix
-└── users/
-    └── upamune/       # home-manager によるユーザー設定
-        ├── home.nix   #   入口 (imports で以下を読み込む)
-        ├── packages.nix
-        ├── cli.nix    #   fzf / eza / bat / neovim など
-        ├── git.nix
-        ├── starship.nix
-        ├── zsh.nix
-        └── zshrc      #   zsh.nix から initContent として読み込まれる
-```
-
-### 設計
-
-- ユーザー名とホスト名は環境変数 `NIX_USER` / `NIX_HOST` から読む (`--impure` が必要)。
-  Makefile が自動で設定するので、通常は意識しなくてよい。
-- **マシンを追加する**: `machines/<name>.nix` を作り、`flake.nix` で `mkSystem` を1回呼ぶ。
-- **パッケージを pin する**: `overlays/` にオーバーレイを追加し、`overlays/default.nix` の一覧に足す。
-- **ユーザー設定を足す**: `users/upamune/` にファイルを追加し、`home.nix` の `imports` に足す。
-- マシン固有・非公開の shell 設定は `~/.zshrc.local` に置く (リポジトリ管理外)。
+| 環境 | 管理範囲 | 設定 |
+| --- | --- | --- |
+| macOS arm64 | nix-darwin と Home Manager | [hosts/macos.nix](hosts/macos.nix) |
+| Linux amd64 | 既存のディストリビューション上の Home Manager | [hosts/linux.nix](hosts/linux.nix) |
 
 ## セットアップ
 
-1. [Determinate Nix](https://github.com/DeterminateSystems/nix-installer) のインストール
+Git と [Nix](https://nixos.org/download/) を用意し、`nix-command` と `flakes` を有効にする。ログイン名が `upamune` 以外なら、[flake.nix](flake.nix) の `username` と [Git のユーザー設定](home/git.nix) を変更する。
 
-```zsh
-curl --proto '=https' --tlsv1.2 -sSf -L https://install.determinate.systems/nix | sh -s -- install
+```sh
+git clone https://github.com/upamune/dotfiles.git
+cd dotfiles
+git config --local core.hooksPath .githooks
+nix flake check --no-update-lock-file
 ```
 
-2. 設定の反映
+検証が通ったら `nix run .#switch` で適用し、新しい端末を開く。Mac は適用時に sudo を使う。Linux では一般ユーザーのまま実行し、必要に応じて `~/.nix-profile/bin/zsh -l` で起動する。
 
-```zsh
-source /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
-make switch
-```
+<details>
+<summary>初回の退避と旧環境からの移行</summary>
 
-3. git hooks の有効化 (gitleaks によるコミット前の機微情報スキャン)
+- Home Manager は内容が異なる既存の通常ファイルを `*.before-dotfiles` に退避する。退避先が既にある場合や、管理外のシンボリックリンクと衝突した場合は、該当ファイルを確認してから再実行する。
+- Nix が `~/.config/mise/config.toml` を管理する。旧グローバル設定は自動移行しない。
+- 対話用のローカル設定は `~/.config/zsh/local.zsh` に置く。旧 `~/.zshrc.local` は読み込まない。署名鍵や認証ヘルパーは端末側の `~/.gitconfig` で設定する。
+- zsh の履歴は `~/.local/state/zsh/history` に保存する。旧履歴を読み込むには対話 zsh で `fc -R ~/zsh_history` を実行する。
+- Mac の Colima は VZ と QEMU に対応。krunkit は無効で、既存 VM は自動移行しない。
 
-```zsh
-make hooks
-```
+</details>
 
-## コマンド
+## 設定を変える
 
-| コマンド | 説明 |
+| 変更したいもの | 編集先 |
 | --- | --- |
-| `make switch` | 設定を反映 (macOS / WSL2 共通) |
-| `make darwin-rebuild` | `darwin-rebuild` で直接反映 (macOS のみ) |
-| `make update` | Flake inputs を更新 |
-| `make lint` | statix による lint |
-| `make fmt` | nixfmt-rfc-style でフォーマット |
-| `make test` | `nix flake check` |
-| `make hooks` | git hooks (gitleaks pre-commit) を有効化 |
-| `make secrets` | gitleaks で全履歴の機微情報をスキャン |
-| `make clean` | Nix のガベージコレクション |
-| `make info` | システム情報を表示 |
+| 共通 CLI、direnv、Neovim、eza | [home/cli.nix](home/cli.nix) |
+| Git、delta、`gr` | [home/git.nix](home/git.nix) |
+| Node、Go、Bun、Python、mise | [home/mise.nix](home/mise.nix) |
+| zsh の起動、補完、履歴 | [home/zsh.nix](home/zsh.nix) |
+| Ctrl-G でリポジトリ検索、Ctrl-R で履歴検索 | [home/search.nix](home/search.nix) |
+| プロンプト | [home/starship.nix](home/starship.nix) |
+
+CLI を追加するだけなら `home.packages` に 1 行足す。設定も必要なら `home/<ツール名>.nix` にまとめ、[home/default.nix](home/default.nix) から読み込む。新規ファイルは `git add` してから検証する。
+
+```sh
+nix fmt
+nix flake check --no-update-lock-file
+nix run .#switch
+```
+
+### プロジェクトごとのバージョン
+
+プロジェクト内で `mise use node@24` のように指定する。既存の `mise.toml` は内容を確認してから `mise trust`、`mise install` を実行する。自動インストールは無効。
+
+### エージェントからの実行
+
+標準入出力が TTY の対話 zsh で、CI やエージェントの環境変数がない場合だけ、補完・エイリアス・プロンプト・mise のフックを読み込む。非対話時は Git や gh の入力待ちを抑え、必要なランタイムは `mise exec -- node --version` のように明示する。独自のエージェントには `AI_AGENT=1` を渡す。
+
+## 更新と復旧
+
+[Renovate](.github/renovate.json) が毎週月曜の朝に `flake.lock` の更新を確認する。GitHub Actions は SHA で固定し、更新を別の PR にまとめる。[CI](.github/workflows/check.yml) で両 OS のビルド、[zsh の動作](checks/shell.py)、静的検査、秘密情報の検査を確認してから手動でマージする。
+
+| 操作 | コマンド |
+| --- | --- |
+| 取り込んで適用 | `git pull --ff-only` → `nix run .#switch` |
+| 手動で入力を更新 | `nix flake update` または `nix flake update nixpkgs` |
+| Mac で前の世代に戻す | `sudo darwin-rebuild --rollback` |
+| Linux で以前の世代に戻す | `home-manager generations` で選んだ世代の `activate` を実行 |
+
+参考にした記事は [dotfiles を AI agent のために作り変えた](https://tellme.tokyo/post/2026/10/01/ai-agent-first-dotfiles/) と [dotfiles の管理を Nix にしてよかった](https://tellme.tokyo/post/2026/10/17/nix-dotfiles-dependencies/)。

@@ -1,4 +1,10 @@
 .DS_Store
 *.swp
 *~
-result
+/result
+/result-*
+.env
+.env.*
+*.local
+*.pem
+*.key
