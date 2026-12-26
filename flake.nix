@@ -21,10 +21,6 @@
       username = "upamune";
       mac = "aarch64-darwin";
       linux = "x86_64-linux";
-      eachSystem = lib.genAttrs [
-        mac
-        linux
-      ];
       policy.allowUnfreePredicate =
         pkg:
         builtins.elem (lib.getName pkg) [
@@ -33,57 +29,54 @@
         ];
 
       darwin = nix-darwin.lib.darwinSystem {
+        specialArgs = { inherit username; };
         modules = [
           home-manager.darwinModules.home-manager
           ./hosts/macos.nix
           {
             nixpkgs.hostPlatform = mac;
             nixpkgs.config = policy;
-            system.primaryUser = username;
-            users.users.${username}.home = "/Users/${username}";
-            home-manager.users.${username} = ./home;
           }
         ];
       };
+
       linuxHome = home-manager.lib.homeManagerConfiguration {
         pkgs = import nixpkgs {
           system = linux;
           config = policy;
         };
-        modules = [
-          ./home
-          ./hosts/linux.nix
-          {
-            home.username = username;
-            home.homeDirectory = "/home/${username}";
-          }
-        ];
+        extraSpecialArgs = { inherit username; };
+        modules = [ ./hosts/linux.nix ];
       };
-      homes = {
-        ${mac} = darwin.config.home-manager.users.${username};
-        ${linux} = linuxHome.config;
+
+      darwinRebuild = nix-darwin.packages.${mac}.darwin-rebuild;
+      homeManager = home-manager.packages.${linux}.home-manager;
+      targets = {
+        ${mac} = {
+          generation = darwin.system;
+          home = darwin.config.home-manager.users.${username}.home;
+          command = "${darwinRebuild}/bin/darwin-rebuild switch --sudo --flake ${self}#mac";
+        };
+        ${linux} = {
+          generation = linuxHome.activationPackage;
+          home = linuxHome.config.home;
+          command = "${homeManager}/bin/home-manager switch -b before-dotfiles --flake ${self}#linux";
+        };
       };
+
+      eachSystem = f: lib.mapAttrs (system: target: f nixpkgs.legacyPackages.${system} target) targets;
     in
     {
       darwinConfigurations.mac = darwin;
       homeConfigurations.linux = linuxHome;
 
       packages = eachSystem (
-        system:
+        pkgs: target:
         let
-          pkgs = nixpkgs.legacyPackages.${system};
-          isMac = system == mac;
-          targetHome = homes.${system}.home.homeDirectory;
-          darwinRebuild = nix-darwin.packages.${mac}.darwin-rebuild;
-          homeManager = home-manager.packages.${linux}.home-manager;
-          rebuild =
-            if isMac then
-              "${darwinRebuild}/bin/darwin-rebuild switch --sudo --flake ${self}#mac"
-            else
-              "${homeManager}/bin/home-manager switch -b before-dotfiles --flake ${self}#linux";
+          expectedHome = lib.escapeShellArg target.home.homeDirectory;
         in
         {
-          default = if isMac then darwin.system else linuxHome.activationPackage;
+          default = target.generation;
           inherit (pkgs) gitleaks;
           switch = pkgs.writeShellApplication {
             name = "switch";
@@ -92,26 +85,23 @@
                 echo 'Usage: nix run .#switch' >&2
                 exit 2
               fi
-              if [[ $(id -un) != ${lib.escapeShellArg username} || "$HOME" != ${lib.escapeShellArg targetHome} ]]; then
-                echo '適用先のユーザー名とホームを flake.nix で確認してください。' >&2
+              if [[ $(id -un) != ${lib.escapeShellArg username} || "$HOME" != ${expectedHome} ]]; then
+                echo '適用先のユーザー名とホームを確認してください。' >&2
                 exit 1
               fi
-              exec ${rebuild} --no-update-lock-file
+              exec ${target.command} --no-update-lock-file
             '';
           };
         }
       );
-      formatter = eachSystem (system: nixpkgs.legacyPackages.${system}.nixfmt-tree);
+      formatter = eachSystem (pkgs: _: pkgs.nixfmt-tree);
       checks = eachSystem (
-        system:
-        (import ./checks {
-          pkgs = nixpkgs.legacyPackages.${system};
-          generation = homes.${system}.home.activationPackage;
+        pkgs: target:
+        import ./checks {
+          inherit pkgs;
           src = self;
-        })
-        // {
-          inherit (self.packages.${system}) switch;
-          generation = self.packages.${system}.default;
+          packages = self.packages.${pkgs.stdenv.hostPlatform.system};
+          home = target.home.activationPackage;
         }
       );
     };

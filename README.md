@@ -1,15 +1,17 @@
 # dotfiles
 
-Apple Silicon の Mac と x86_64 Linux 用。普段使う CLI と設定を `flake.lock` でまとめて固定する。プロジェクトごとに異なるランタイムは、そのリポジトリの `mise.toml` に任せる。
+[![CI](https://github.com/upamune/dotfiles/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/upamune/dotfiles/actions/workflows/check.yml)
 
-| 対象 | 管理する範囲 | flake 出力 |
+Apple Silicon の Mac と x86_64 Linux で使う開発環境。共通の CLI、ランタイム、設定は Nix で管理し、プロジェクトごとのバージョン指定には mise を使う。
+
+| 環境 | 管理範囲 | 設定 |
 | --- | --- | --- |
-| macOS arm64 | nix-darwin で Finder、Dock、Caps Lock と Home Manager を管理 | `darwinConfigurations.mac` |
-| Linux amd64 | Home Manager でユーザー環境を管理。既存のディストリビューションを利用 | `homeConfigurations.linux` |
+| macOS arm64 | nix-darwin と Home Manager | [hosts/macos.nix](hosts/macos.nix) |
+| Linux amd64 | 既存のディストリビューション上の Home Manager | [hosts/linux.nix](hosts/linux.nix) |
 
-## 最初に
+## セットアップ
 
-Git と [Nix](https://nixos.org/download/) を用意し、`nix-command` と `flakes` を有効にする。Mac の Nix デーモンはインストーラー側で管理する。ユーザー名は両 OS とも `upamune`。別名で使う場合は [flake.nix](flake.nix) の `username` と [Git の署名者情報](home/git.nix) を先に確認する。
+Git と [Nix](https://nixos.org/download/) を用意し、`nix-command` と `flakes` を有効にする。ログイン名が `upamune` 以外なら、[flake.nix](flake.nix) の `username` と [Git のユーザー設定](home/git.nix) を変更する。
 
 ```sh
 git clone https://github.com/upamune/dotfiles.git
@@ -18,34 +20,31 @@ git config --local core.hooksPath .githooks
 nix flake check --no-update-lock-file
 ```
 
-ここまではビルドと検査だけ。適用するときはリポジトリのルートで次を実行する。
+検証が通ったら `nix run .#switch` で適用し、新しい端末を開く。Mac は適用時に sudo を使う。Linux では一般ユーザーのまま実行し、必要に応じて `~/.nix-profile/bin/zsh -l` で起動する。
 
-```sh
-nix run .#switch
-```
+<details>
+<summary>初回の退避と旧環境からの移行</summary>
 
-Mac では適用時に sudo が必要。Linux は一般ユーザーのまま実行する。新しい端末を開く。Linux で既定のシェルが別にある場合は `~/.nix-profile/bin/zsh -l` で試せる。
+- Home Manager は内容が異なる既存の通常ファイルを `*.before-dotfiles` に退避する。退避先が既にある場合や、管理外のシンボリックリンクと衝突した場合は、該当ファイルを確認してから再実行する。
+- Nix が `~/.config/mise/config.toml` を管理する。旧グローバル設定は自動移行しない。
+- 対話用のローカル設定は `~/.config/zsh/local.zsh` に置く。旧 `~/.zshrc.local` は読み込まない。署名鍵や認証ヘルパーは端末側の `~/.gitconfig` で設定する。
+- zsh の履歴は `~/.local/state/zsh/history` に保存する。旧履歴を読み込むには対話 zsh で `fc -R ~/zsh_history` を実行する。
+- Mac の Colima は VZ と QEMU に対応。krunkit は無効で、既存 VM は自動移行しない。
 
-### 初回に変わるもの
+</details>
 
-- Home Manager は内容の異なる既存の通常ファイルを同じ場所の `*.before-dotfiles` に退避する。同名の退避先や管理外のシンボリックリンクがあるときは、衝突を解消してから再実行する。
-- `~/.config/mise/config.toml` は Nix が管理する。旧グローバルツールの一覧は自動移行しない。既にインストールされたランタイムや VM は削除しない。
-- `~/.zshrc.local` は読み込まない。必要な対話設定だけ `~/.config/zsh/local.zsh` に移す。署名鍵・認証ヘルパーは `~/.gitconfig` など端末側で管理する。秘密情報は公開リポジトリや Nix store に入れない。
-- Mac の Colima では VZ または QEMU を使う。krunkit は無効。旧バージョンの VM の起動や移行は行わない。
+## 設定を変える
 
-## 変更する
-
-| 変えたいもの | 編集先 |
+| 変更したいもの | 編集先 |
 | --- | --- |
-| 共通 CLI、Mac 専用 CLI | [home/cli.nix](home/cli.nix) の `home.packages` |
+| 共通 CLI、direnv、Neovim、eza | [home/cli.nix](home/cli.nix) |
 | Git、delta、`gr` | [home/git.nix](home/git.nix) |
-| Node、Go、Bun、Python の既定版と mise | [home/mise.nix](home/mise.nix) |
-| zsh の判定・補完・履歴 | [home/zsh.nix](home/zsh.nix) |
-| Ctrl-G の ghq 検索、Ctrl-R の Atuin | [home/search.nix](home/search.nix) |
-| Starship | [home/prompt.nix](home/prompt.nix) |
-| OS 固有の設定 | [hosts/macos.nix](hosts/macos.nix)、[hosts/linux.nix](hosts/linux.nix) |
+| Node、Go、Bun、Python、mise | [home/mise.nix](home/mise.nix) |
+| zsh の起動、補完、履歴 | [home/zsh.nix](home/zsh.nix) |
+| Ctrl-G でリポジトリ検索、Ctrl-R で履歴検索 | [home/search.nix](home/search.nix) |
+| プロンプト | [home/starship.nix](home/starship.nix) |
 
-設定を伴うツールは `home/<名前>.nix` にインストール、設定、キーバインドをまとめ、[home/default.nix](home/default.nix) の `imports` に足す。別のツールを内部から呼ぶときは `lib.getExe pkgs.fzf` のように実行ファイルを参照する。新規ファイルは `git add` してから評価する。
+CLI を追加するだけなら `home.packages` に 1 行足す。設定も必要なら `home/<ツール名>.nix` にまとめ、[home/default.nix](home/default.nix) から読み込む。新規ファイルは `git add` してから検証する。
 
 ```sh
 nix fmt
@@ -53,18 +52,23 @@ nix flake check --no-update-lock-file
 nix run .#switch
 ```
 
-**プロジェクト専用のツール** はプロジェクトのルートで `mise use node@24` などを実行する。既存の設定は内容を確認してから `mise trust`、`mise install` で導入する。自動インストールは無効。非対話シェルからプロジェクトのバージョンを使う場合は `mise exec -- node --version` のように明示する。
+### プロジェクトごとのバージョン
 
-## シェルの動作
+プロジェクト内で `mise use node@24` のように指定する。既存の `mise.toml` は内容を確認してから `mise trust`、`mise install` を実行する。自動インストールは無効。
 
-標準入出力が TTY の対話 zsh で、CI やエージェントの環境変数がないときだけ補完、プロンプト、エイリアスや mise のフックを読み込む。標準コマンドの名前は両モードで維持する。エージェント側はページャを `cat`、エディタを `false` にし、Git と gh の対話プロンプトを抑える。独自のエージェントでは `AI_AGENT=1` を渡す。この判定はアクセス制御には使えない。
+### エージェントからの実行
 
-[シェルのテスト](checks/shell.py) は生成済みの起動ファイルを一時 HOME で実行する。設計の参考にした記事は [dotfiles を AI agent のために作り変えた](https://tellme.tokyo/post/2026/10/01/ai-agent-first-dotfiles/) と [dotfiles の管理を Nix にしてよかった](https://tellme.tokyo/post/2026/10/17/nix-dotfiles-dependencies/)。
+標準入出力が TTY の対話 zsh で、CI やエージェントの環境変数がない場合だけ、補完・エイリアス・プロンプト・mise のフックを読み込む。非対話時は Git や gh の入力待ちを抑え、必要なランタイムは `mise exec -- node --version` のように明示する。独自のエージェントには `AI_AGENT=1` を渡す。
 
 ## 更新と復旧
 
-[Renovate](.github/renovate.json) が毎週月曜の 0〜7 時（日本時間）に `flake.lock` の更新を試みる。GitHub Actions はコミット SHA を固定し、リリース後 3 日を目安にまとめて更新する。更新は PR まで。差分と [CI](.github/workflows/check.yml) を確認して手動でマージし、各端末で取り込んでから適用する。
+[Renovate](.github/renovate.json) が毎週月曜の朝に `flake.lock` の更新を確認する。GitHub Actions は SHA で固定し、更新を別の PR にまとめる。[CI](.github/workflows/check.yml) で両 OS のビルド、[zsh の動作](checks/shell.py)、静的検査、秘密情報の検査を確認してから手動でマージする。
 
-- 手元で更新するには `nix flake update`。個別なら `nix flake update nixpkgs`。更新後は `git diff -- flake.lock` と `nix flake check --no-update-lock-file` で確認する。
-- CI は PR と main への push で両 OS の構成をビルドし、zsh と静的検査を実行する。Linux では `nix run .#gitleaks -- git --redact --log-opts=--all .` で全履歴を検査する。Actions の設定は actionlint と zizmor で検査する。実機への適用は行わない。
-- Mac は `sudo darwin-rebuild --rollback`、Linux は `home-manager generations` で選んだ以前の世代の `/nix/store/…-home-manager-generation/activate` を実行する。世代を戻しても管理外ファイルやアプリのデータは元に戻らない。
+| 操作 | コマンド |
+| --- | --- |
+| 取り込んで適用 | `git pull --ff-only` → `nix run .#switch` |
+| 手動で入力を更新 | `nix flake update` または `nix flake update nixpkgs` |
+| Mac で前の世代に戻す | `sudo darwin-rebuild --rollback` |
+| Linux で以前の世代に戻す | `home-manager generations` で選んだ世代の `activate` を実行 |
+
+参考にした記事は [dotfiles を AI agent のために作り変えた](https://tellme.tokyo/post/2026/10/01/ai-agent-first-dotfiles/) と [dotfiles の管理を Nix にしてよかった](https://tellme.tokyo/post/2026/10/17/nix-dotfiles-dependencies/)。

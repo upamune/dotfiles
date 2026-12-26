@@ -3,7 +3,7 @@
     ./cli.nix
     ./git.nix
     ./mise.nix
-    ./prompt.nix
+    ./starship.nix
     ./search.nix
     ./zsh.nix
   ];

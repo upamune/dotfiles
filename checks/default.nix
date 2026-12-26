@@ -1,11 +1,15 @@
 {
   pkgs,
-  generation,
+  packages,
+  home,
   src,
 }:
 {
+  inherit (packages) switch;
+  generation = packages.default;
+
   shell = pkgs.runCommand "check-zsh" { nativeBuildInputs = [ pkgs.python3 ]; } ''
-    python ${./shell.py} ${generation}
+    python ${./shell.py} ${home}
     touch "$out"
   '';
 
